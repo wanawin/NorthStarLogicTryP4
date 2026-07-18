@@ -19,7 +19,7 @@ except Exception:
 # - Excludes Maryland by default (toggle in sidebar).
 
 
-APP_VERSION = "v51.38 (Working 8 Core Selection Lock)"
+APP_VERSION = "v51.39 (Working 8 Backtest Contract Lock)"
 
 CHANGE_LOG_V51 = """v51 — SeedTraits + Cadence + AllCores Cache-Only (built from v50, NO regressions)
 
@@ -2176,7 +2176,8 @@ def render_backtest(
 
 
     if mode.startswith("Walk-forward"):
-        _render_backtest_walk_forward(df_all=df_all, cfg=cfg, cores_for_cache=cores_for_cache)
+        # v51.39: walk-forward is production-locked to the exact Working 8.
+        _render_backtest_walk_forward(df_all=df_all, cfg=cfg, cores_for_cache=list(WORKING8_CORE_SET))
         return
 
     # Playlist diagnostic (legacy / quick)
@@ -3266,14 +3267,12 @@ def _render_backtest_walk_forward(df_all: pd.DataFrame, cfg: "RankConfig", cores
         st.error("Backtest requires columns: Date, Stream, Result.")
         return
 
-    # Pick cores. Outside the Lab, backtest generation is restricted to the active selected cores.
-    all_cores = []
-    for c in (cores_for_cache or []):
-        c3 = str(c).zfill(3)
-        if c3 not in all_cores:
-            all_cores.append(c3)
-
+    # v51.39 hard contract: this production walk-forward build always runs the exact
+    # Working 8. Do not trust a stale caller/local/session list here. The broader
+    # catalog remains available only in the Core Set Lab.
     expected_working8 = list(WORKING8_CORE_SET)
+    all_cores = list(expected_working8)
+
     missing_working8 = [c for c in expected_working8 if c not in all_cores]
     extra_working8 = [c for c in all_cores if c not in expected_working8]
     exact_working8 = (all_cores == expected_working8)
