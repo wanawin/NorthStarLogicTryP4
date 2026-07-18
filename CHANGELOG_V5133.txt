@@ -1,0 +1,11 @@
+V51.33 FINAL BOX AUDIT REPAIR
+
+1. Final Box is now rebuilt after the selected Base/Due gate branch.
+2. The audit now reconstructs the production 50-box budget using complete member bundles.
+3. FinalPlaylistIncluded no longer means "winner member exists somewhere in the boxed universe." It now means the winner's bundle was actually selected inside the 50-box budget.
+4. Added FinalPlaylistBoxedRank, FinalPlaylistBundleRank, FinalPlaylistSelectionReason, FinalPlaylistBudget, and FinalPlaylistSelectedBoxedPlays.
+5. Added explicit failure stage WINNING_MEMBER_OUTSIDE_FINAL_50_BUDGET.
+6. summary_by_date.csv now includes FinalPlaylistWinnerRows and FinalPlaylistSelectedBoxedPlays.
+7. Output filenames now carry v5133.
+
+Production daily chart logic was not redesigned. This repair corrects the walk-forward Final Box and final-playlist audit fields.

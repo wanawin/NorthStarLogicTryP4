@@ -1,0 +1,7 @@
+v51.31
+- Added a Backtest-only Base/Due gate mode selector.
+- AUDIT_OPEN_GATE keeps all stream/core rows eligible while preserving original Base/Due labels.
+- Main daily production logic is not changed.
+- Added original-gate survival, universe-size, Final Boxed Top-40, and Top-50 audit fields.
+- Added summary_by_date.csv to measure daily capture and candidate cost.
+- Preserved winner-only exports and leakage-safe date handling.

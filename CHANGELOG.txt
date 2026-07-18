@@ -1,0 +1,13 @@
+v51.36: Fixed StreamlitAPIException caused by writing to cores_for_cache_ms after multiselect creation. No scoring/export logic changed.
+
+v51.30
+- Repaired the no-output failure mode.
+- Moved a complete, guaranteed result display and download block directly after winner rows are created.
+- Saves WINNER_CHART_AUDIT_<start>_<end>_v5130.csv and .zip to OUTPUTS.
+- Produces BACKTEST_NO_OUTPUT_DIAGNOSTIC.csv instead of silently returning when no selected-core winners match.
+- Added configurable parallel processing across independent cores.
+- Preserved exact v51.26 production ranking, Northern Star, Northern Lights, member, and Final Boxed formulas.
+- Added Polars and DuckDB dependencies.
+- Added stage and date runtime outputs.
+
+v51.34: Repaired Winner-only checkbox and added complete Date x Core x Stream chart-universe export when unchecked.

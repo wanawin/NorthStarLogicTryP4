@@ -1,0 +1,11 @@
+V51.34 FULL CHART UNIVERSE EXPORT REPAIR
+
+- Repaired the backtest Winner-only events/export checkbox.
+- Checked: preserves the existing fast winner-only behavior.
+- Unchecked: evaluates every date and retains the complete Date x Core x Stream chart universe.
+- Added walkforward_chart_universe.csv to the Backtest ZIP in full-universe mode.
+- Added actual-winner labels and comparison fields:
+  ActualWinningCores, ActualWinnerResults, IsActualWinningCoreForStream,
+  StreamTop50ForCore, BestCoreRankForStream, IsHighestRankingCoreForStream.
+- Added a direct Full Chart Universe CSV download.
+- Updated output filenames and build marker to v51.34.

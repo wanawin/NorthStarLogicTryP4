@@ -1,0 +1,11 @@
+{
+  "old_count": 94,
+  "new_count": 98,
+  "missing": [],
+  "added": [
+    "_active_member_rules",
+    "_apply_member_layer",
+    "_playable_bucket_mask",
+    "_visible_member_columns"
+  ]
+}

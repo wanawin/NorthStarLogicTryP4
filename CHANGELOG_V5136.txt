@@ -1,0 +1,7 @@
+v51.36 — Working 8 Streamlit State Repair
+
+FIXED
+- Removed the illegal post-widget assignment to st.session_state["cores_for_cache_ms"].
+- Preserved the exact Working 8 preset: 027, 148, 235, 257, 279, 356, 469, 579.
+- Preserved the 8/8 precheck and backtest blocking contract.
+- No ranking, history, winner, chart, member, gate, date, or export formulas changed.

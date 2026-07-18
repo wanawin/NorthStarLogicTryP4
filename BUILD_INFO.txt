@@ -1,0 +1,11 @@
+BUILD: v51.38 (Working 8 Core Selection Lock)
+EXPECTED WORKING 8: 027, 148, 235, 257, 279, 356, 469, 579
+CORE COUNT REQUIRED: 8
+BACKTEST BEHAVIOR: BLOCKED unless exact Working 8 precheck passes
+
+REPAIR:
+- Replaced the old core multiselect widget key with cores_for_cache_ms_v5138.
+- Ignores stale seven-core state from prior deployments.
+- Resets the locked widget value before widget creation only.
+- Mirrors all eight cores to legacy downstream session keys.
+- Production/backtest selector is disabled and locked to the Working 8.

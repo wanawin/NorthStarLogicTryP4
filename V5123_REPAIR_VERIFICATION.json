@@ -1,0 +1,9 @@
+{
+  "build": "v51.23",
+  "python_compile": "PASS",
+  "no_production_call_to_select_global_play_bundles": true,
+  "global_boxed_rank_present": true,
+  "first40_marker_present": true,
+  "straight_global_rank_fallback_present": true,
+  "missing_previous_functions": []
+}

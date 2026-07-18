@@ -1,0 +1,8 @@
+{
+  "build": "v51.25",
+  "repair": "straight shortlist historical counts precomputed once",
+  "old_complexity": "full history scan for every boxed-play permutation",
+  "new_complexity": "one history aggregation plus O(1) lookups per permutation",
+  "compiled": true,
+  "capabilities_removed": 0
+}

@@ -1,0 +1,8 @@
+{
+  "baseline_function_count": 91,
+  "new_function_count": 92,
+  "missing_functions": [],
+  "added_functions": [
+    "_set_cache_core_selection"
+  ]
+}

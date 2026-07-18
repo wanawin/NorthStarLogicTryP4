@@ -1,0 +1,471 @@
+            boxed, _ = _rank_global_boxed_plays(member_rows)
+        timings["final_boxed_s"] = time.perf_counter() - t_box
+    return u, boxed, timings
+
+def _render_backtest_walk_forward(df_all: pd.DataFrame, cfg: "RankConfig", cores_for_cache: list[str]) -> None:
+    """Walk-forward backtest (no future leakage).
+
+    - For each test_date:
+      - train_df = rows with Date < test_date
+      - build per-core stream ranking/buckets from train_df ONLY
+      - score winner rows on test_date against those buckets
+    """
+    if df_all is None or df_all.empty:
+        st.warning("No data loaded.")
+        return
+    if "Date" not in df_all.columns or "Stream" not in df_all.columns or "Result" not in df_all.columns:
+        st.error("Backtest requires columns: Date, Stream, Result.")
+        return
+
+    # Pick cores. Outside the Lab, backtest generation is restricted to the active selected cores.
+    all_cores = [str(c).zfill(3) for c in (cores_for_cache or [])]
+    c1, c2, c3 = st.columns([1.2, 1.2, 1])
+    with c1:
+        use_all = st.checkbox("Test all selected cores", value=True, key="bt_use_all_cores")
+    with c2:
+        include_rare = st.checkbox("Include AAAB/AABB/AAAA members", value=False, key="bt_include_rare")
+    with c3:
+        max_dates = st.number_input("Max test dates", min_value=1, max_value=3650, value=120, step=10, key="bt_max_dates")
+
+
+    st.markdown("##### Member‑pick tracking (optional)")
+    m1, m2 = st.columns([1.1, 1.9])
+    with m1:
+        member_track = st.checkbox("Track member accuracy (Top1/Top2)", value=False, key="bt_member_track")
+    with m2:
+        member_basis_label = st.selectbox(
+            "Member predictor basis",
+            ["Per‑core (all streams)", "Per‑core + stream"],
+            index=0,
+            key="bt_member_basis",
+            help="Per‑core uses all streams to learn which member is most common for that core. Per‑core+stream learns separately per stream (more specific, but fewer samples).",
+        )
+    member_basis = "core_stream" if member_basis_label.startswith("Per‑core + stream") else "core"
+
+    if not all_cores:
+        st.info("Select one or more cores above before running a backtest.")
+        return
+    if use_all:
+        cores_sel = list(all_cores)
+    else:
+        prior = [str(c).zfill(3) for c in st.session_state.get("bt_cores_sel", []) if str(c).zfill(3) in all_cores]
+        cores_sel = st.multiselect(
+            "Selected cores to test",
+            options=all_cores,
+            default=prior or list(all_cores),
+            key="bt_cores_sel",
+        )
+
+    if not cores_sel:
+        st.info("Select at least one core to backtest.")
+        return
+
+    # Date range
+    dmin = pd.to_datetime(df_all["Date"], errors="coerce").min()
+    dmax = pd.to_datetime(df_all["Date"], errors="coerce").max()
+    if pd.isna(dmin) or pd.isna(dmax):
+        st.error("Could not parse Date values for backtest.")
+        return
+
+    default_start = (dmax - pd.Timedelta(days=90)).date() if (dmax - dmin).days > 120 else dmin.date()
+    start_date, end_date = st.date_input(
+        "Test date range (inclusive)",
+        value=(default_start, dmax.date()),
+        min_value=dmin.date(),
+        max_value=dmax.date(),
+        key="bt_date_range",
+    )
+
+    start_dt = pd.Timestamp(start_date)
+    end_dt = pd.Timestamp(end_date)
+
+    only_hit_days = st.checkbox("Evaluate only days where a selected core member hit (faster)", value=True, key="bt_only_hit_days")
+    st.markdown("##### v51.26 winner-only multi-chart audit")
+    mc1, mc2 = st.columns([1.4, 1.6])
+    with mc1:
+        multi_chart_audit = st.checkbox(
+            "Compare winner across v51.26 charts",
+            value=True,
+            key="bt_multi_chart_audit",
+            help="Calculates each date's rankings in memory, saves only winner locations, and discards nonwinner rows.",
+        )
+    with mc2:
+        include_final_boxed = st.checkbox(
+            "Include Final Boxed Plays chart",
+            value=True,
+            key="bt_include_final_boxed",
+            disabled=not multi_chart_audit,
+            help="Small downstream add-on after Northern Lights. It is composite, not an independent signal.",
+        )
+    st.caption("Lightweight mode: no full-universe CSV is retained. Per-core, Northern Star, Northern Lights, and optional Final Boxed winner positions only.")
+
+    run = st.button("Run walk-forward backtest", key="bt_run_btn")
+    if not run:
+        st.info("Click **Run walk-forward backtest** to generate results.")
+        return
+
+    df = df_all.copy()
+    df = df[df["Date"].notna()]
+    df = df[(df["Date"] >= start_dt) & (df["Date"] <= end_dt)]
+    if df.empty:
+        st.warning("No rows in the selected date range.")
+        return
+
+    # Build member->core reverse index
+    member_to_cores: dict[str, list[str]] = {}
+    for core in cores_sel:
+        members = []
+        # Always include the core's main family members (AABC/ABBC/ABCC)
+        members.extend(members_from_core(core, "AABC"))
+        # Optionally include higher-rarity structures for the same core
+        if include_rare:
+            members.extend(members_from_core(core, "AAAB"))
+            members.extend(members_from_core(core, "AABB"))
+            members.extend(members_from_core(core, "AAAA"))
+        for mem in members:
+            member_to_cores.setdefault(box_key(mem), []).append(core)
+
+    # Winners by date
+    winners_by_date = {d: g for d, g in df.groupby(df["Date"].dt.normalize())}
+
+    # Determine dates to evaluate
+    all_dates_sorted = sorted(winners_by_date.keys())
+    if only_hit_days:
+        candidate_dates = []
+        for d in all_dates_sorted:
+            g = winners_by_date[d]
+            hit = False
+            for w in g["Result"].astype(str).tolist():
+                if member_to_cores.get(box_key(w.strip()), None):
+                    hit = True
+                    break
+            if hit:
+                candidate_dates.append(d)
+        dates_to_test = candidate_dates
+    else:
+        dates_to_test = all_dates_sorted
+
+    if not dates_to_test:
+        st.warning("No hit days found for the selected cores in this date range.")
+        return
+
+    if len(dates_to_test) > int(max_dates):
+        dates_to_test = dates_to_test[-int(max_dates):]
+
+    # Cache per (core, as_of_date, window_days) within this run
+    per_core_cache: dict[tuple[str, pd.Timestamp, int], pd.DataFrame] = {}
+    per_core_buckets: dict[tuple[str, pd.Timestamp, int], dict] = {}
+
+    # Member-pick prediction cache for this run: (core, test_date, window_days, basis, stream) -> dict
+    member_pred_cache: dict[tuple[str, pd.Timestamp, int, str, str | None], dict[str, Any]] = {}
+
+    rows = []
+    runtime_rows: list[dict[str, Any]] = []
+    # Sort once and use binary-search date boundaries instead of rescanning the full history per test date.
+    hist_sorted = df_all.sort_values("Date", kind="mergesort").reset_index(drop=True)
+    hist_dates = pd.to_datetime(hist_sorted["Date"], errors="coerce").values.astype("datetime64[ns]")
+    bt_progress = st.progress(0, text="Preparing fast winner-only walk-forward audit...")
+    run_started = time.perf_counter()
+    for date_i, test_date in enumerate(dates_to_test, start=1):
+        date_started = time.perf_counter()
+        cutoff = int(np.searchsorted(hist_dates, np.datetime64(pd.Timestamp(test_date)), side="left"))
+        train_df = hist_sorted.iloc[:cutoff]
+        if train_df.empty:
+            continue
+
+        day_winners = winners_by_date.get(test_date)
+        if day_winners is None or day_winners.empty:
+            continue
+
+        chart_u, chart_b, stage_times = pd.DataFrame(), pd.DataFrame(), {}
+        if multi_chart_audit:
+            try:
+                chart_u, chart_b, stage_times = _wf_build_v5126_chart_universe(
+                    train_df=train_df, cfg=cfg, cores_sel=cores_sel,
+                    include_final_boxed=bool(include_final_boxed),
+                )
+            except Exception as exc:
+                st.warning(f"Multi-chart audit failed for {test_date.date()}: {exc}")
+        bt_progress.progress(
+            min(1.0, date_i / max(1, len(dates_to_test))),
+            text=f"Date {date_i}/{len(dates_to_test)} — {test_date.date()}",
+        )
+
+        for _, wr in day_winners.iterrows():
+            stream = str(wr.get("Stream", "")).strip()
+            winner = str(wr.get("Result", "")).strip()
+            wk = box_key(winner)
+            hit_cores = member_to_cores.get(wk, [])
+            if not hit_cores:
+                continue
+
+            for core in hit_cores:
+                # Reuse the already-built v51.26 chart row. Do not recompute this core a second time.
+                stat_row = None
+                if multi_chart_audit and chart_u is not None and not chart_u.empty:
+                    _um0 = chart_u[(chart_u["Core"].astype(str) == str(core)) & (chart_u["Stream"].astype(str) == stream)]
+                    if not _um0.empty:
+                        stat_row = _um0.iloc[0]
+                if stat_row is not None:
+                    bucket = str(stat_row.get("NorthernStarBucket", "None"))
+                    predicted = bool(stat_row.get("ProductionEligible", False))
+                else:
+                    key = (core, test_date, int(cfg.window_days))
+                    if key not in per_core_cache:
+                        stats_df = compute_stream_stats(train_df, core, window_days=int(cfg.window_days))
+                        per_core_cache[key] = stats_df
+                        per_core_buckets[key] = bucket_recommendations(stats_df, cfg)
+                    stats_df = per_core_cache[key]
+                    buckets = per_core_buckets[key]
+                    base_streams = set(buckets["Top12BaseScore"]["Stream"].astype(str).tolist()) if "Top12BaseScore" in buckets else set()
+                    due_streams = set(buckets["Due8"]["Stream"].astype(str).tolist()) if "Due8" in buckets else set()
+                    predicted = stream in base_streams or stream in due_streams
+                    bucket = "Both" if (stream in base_streams and stream in due_streams) else ("BaseScore" if stream in base_streams else ("Due8" if stream in due_streams else "None"))
+                    try:
+                        stat_row = stats_df.loc[stats_df["Stream"].astype(str) == stream].iloc[0]
+                    except Exception:
+                        stat_row = None
+
+
+
+                # Member labels + walk-forward member-pick prediction (family only: AABC/ABBC/ABCC)
+
+                actual_member_label = core_member_label(core, winner, include_rare=bool(include_rare)) if member_track else None
+
+                actual_family_member = actual_member_label if actual_member_label in ("AABC", "ABBC", "ABCC") else None
+
+
+                pred_member_top1 = None
+
+                pred_member_top2 = None
+
+                pred_member_n = 0
+
+                train_cnt_aabc = 0
+
+                train_cnt_abbc = 0
+
+                train_cnt_abcc = 0
+
+                member_hit_top1 = None
+
+                member_hit_top2 = None
+
+
+                if member_track:
+
+                    mk = (
+
+                        str(core),
+
+                        pd.to_datetime(test_date).normalize(),
+
+                        int(cfg.window_days),
+
+                        str(member_basis),
+
+                        (str(stream) if member_basis == "core_stream" else None),
+
+                    )
+
+                    if mk not in member_pred_cache:
+
+                        member_pred_cache[mk] = predict_core_member(
+
+                            df_all,
+
+                            core,
+
+                            pd.to_datetime(test_date).normalize(),
+
+                            window_days=int(cfg.window_days),
+
+                            basis=str(member_basis),
+
+                            stream=(str(stream) if member_basis == "core_stream" else None),
+
+                            include_rare=False,  # compare only AABC/ABBC/ABCC
+
+                        )
+
+                    mp = member_pred_cache.get(mk, {})
+
+                    pred_member_top1 = mp.get("top1")
+
+                    pred_member_top2 = mp.get("top2")
+
+                    pred_member_n = int(mp.get("n") or 0)
+
+                    cnts = mp.get("counts") or {}
+
+                    train_cnt_aabc = int(cnts.get("AABC") or 0)
+
+                    train_cnt_abbc = int(cnts.get("ABBC") or 0)
+
+                    train_cnt_abcc = int(cnts.get("ABCC") or 0)
+
+
+                    if actual_family_member and pred_member_top1:
+
+                        member_hit_top1 = (actual_family_member == pred_member_top1)
+
+                        member_hit_top2 = (actual_family_member == pred_member_top1) or (pred_member_top2 is not None and actual_family_member == pred_member_top2)
+
+                # Winner location across actual v51.26 ranking stages (winner rows only are retained).
+                nl_rank = None
+                nl_pct = None
+                nl_score = None
+                nl_eligible = None
+                eligible_rank = None
+                final_boxed_rank = None
+                final_boxed_tie_rank = None
+                final_member_retained = None
+                final_member_reason = None
+                final_member_rule_ids = None
+                final_playlist_included = None
+                failure_stage = None
+                if multi_chart_audit:
+                    
+                    if chart_u is not None and not chart_u.empty:
+                        um = chart_u[(chart_u["Core"].astype(str) == str(core)) & (chart_u["Stream"].astype(str) == stream)]
+                        if not um.empty:
+                            ur = um.iloc[0]
+                            nl_rank = int(ur.get("NorthernLightsRank")) if pd.notna(ur.get("NorthernLightsRank")) else None
+                            nl_pct = float(ur.get("NorthernLightsPercentile")) if pd.notna(ur.get("NorthernLightsPercentile")) else None
+                            nl_score = float(ur.get("UniversalScore")) if pd.notna(ur.get("UniversalScore")) else None
+                            nl_eligible = bool(ur.get("ProductionEligible", False))
+                            eligible_rank = int(ur.get("GlobalEligibleStreamCoreRank")) if pd.notna(ur.get("GlobalEligibleStreamCoreRank")) else None
+                            if not nl_eligible:
+                                failure_stage = "STREAM_NOT_BASE_DUE"
+                    if include_final_boxed and chart_b is not None and not chart_b.empty:
+                        bm = chart_b[(chart_b["Core"].astype(str) == str(core)) & (chart_b["Stream"].astype(str) == stream)].copy()
+                        if not bm.empty:
+                            bm["_BoxKey"] = bm.get("BoxedMember", "").astype(str).map(box_key)
+                            win_bm = bm[bm["_BoxKey"] == wk]
+                            final_member_retained = not win_bm.empty
+                            source_row = win_bm.iloc[0] if not win_bm.empty else bm.iloc[0]
+                            final_member_reason = source_row.get("MemberDecisionReason")
+                            final_member_rule_ids = source_row.get("MemberRulesFired")
+                            if not win_bm.empty:
+                                final_boxed_rank = int(win_bm.iloc[0].get("GlobalBoxedPlayRank")) if pd.notna(win_bm.iloc[0].get("GlobalBoxedPlayRank")) else None
+                                final_boxed_tie_rank = int(win_bm.iloc[0].get("BoxedScoreTieRank")) if pd.notna(win_bm.iloc[0].get("BoxedScoreTieRank")) else None
+                                final_playlist_included = True
+                            else:
+                                final_playlist_included = False
+                                if failure_stage is None:
+                                    failure_stage = "WINNING_MEMBER_REMOVED"
+                        elif nl_eligible:
+                            final_member_retained = False
+                            final_playlist_included = False
+                            if failure_stage is None:
+                                failure_stage = "NO_BOXED_OUTPUT"
+                    if failure_stage is None and nl_eligible:
+                        failure_stage = "SURVIVED_V5126"
+
+                rows.append({
+                    "Date": test_date.date(),
+                    "Stream": stream,
+                    "Winner": winner,
+                    "Core": core,
+                    "Predicted": bool(predicted),
+                    "Bucket": bucket,
+                    "RankPos": (int(stat_row["RankPos"]) if (stat_row is not None and "RankPos" in stat_row and pd.notna(stat_row["RankPos"])) else None),
+                    "BaseScoreRank": (int(stat_row["BaseScoreRank"]) if (stat_row is not None and "BaseScoreRank" in stat_row and pd.notna(stat_row["BaseScoreRank"])) else None),
+                    "HitsWindow": (int(stat_row["HitsWindow"]) if (stat_row is not None and "HitsWindow" in stat_row and pd.notna(stat_row["HitsWindow"])) else None),
+                    "DaysSinceLastHit": (int(stat_row["DaysSinceLastHit"]) if (stat_row is not None and "DaysSinceLastHit" in stat_row and pd.notna(stat_row["DaysSinceLastHit"])) else None),
+                    "AsOfMaxDate": pd.to_datetime(train_df["Date"], errors="coerce").max().date() if "Date" in train_df.columns else None,
+                    "ActualMemberLabel": actual_member_label,
+                    "ActualFamilyMember": actual_family_member,
+                    "PredMemberTop1": pred_member_top1,
+                    "PredMemberTop2": pred_member_top2,
+                    "MemberHitTop1": member_hit_top1,
+                    "MemberHitTop2": member_hit_top2,
+                    "MemberTrainN": pred_member_n,
+                    "TrainCnt_AABC": train_cnt_aabc,
+                    "TrainCnt_ABBC": train_cnt_abbc,
+                    "TrainCnt_ABCC": train_cnt_abcc,
+                    "NorthernLightsRank": nl_rank,
+                    "NorthernLightsPercentile": nl_pct,
+                    "NorthernLightsUniversalScore": nl_score,
+                    "ProductionEligible": nl_eligible,
+                    "GlobalEligibleStreamCoreRank": eligible_rank,
+                    "FinalBoxedWinningMemberRank": final_boxed_rank,
+                    "FinalBoxedScoreTieRank": final_boxed_tie_rank,
+                    "WinningMemberRetained": final_member_retained,
+                    "FinalMemberDecisionReason": final_member_reason,
+                    "FinalMemberRuleIDs": final_member_rule_ids,
+                    "FinalPlaylistIncluded": final_playlist_included,
+                    "FailureStage": failure_stage,
+                })
+
+        runtime_rows.append({
+            "Date": test_date.date(),
+            "TotalSeconds": round(time.perf_counter() - date_started, 4),
+            **{k: round(float(v), 4) for k, v in (stage_times or {}).items()},
+        })
+
+    bt_progress.empty()
+    total_runtime_s = time.perf_counter() - run_started
+    if not rows:
+        st.warning("No matching core-family wins found in the evaluated dates.")
+        return
+
+    out = pd.DataFrame(rows).sort_values(["Date", "Core", "Predicted"], ascending=[True, True, False])
+    # Persist latest backtest output for other panels (e.g., Auto Profit Planner)
+    st.session_state["wf_backtest_out"] = out.copy()
+
+
+    # Summary
+    total = len(out)
+    hits = int(out["Predicted"].sum())
+    st.success(f"Evaluated {total} core-family wins; predicted {hits} ({(hits/total*100):.1f}%).")
+    runtime_df = pd.DataFrame(runtime_rows)
+    st.caption(f"Runtime: {total_runtime_s:.1f} seconds total; {total_runtime_s/max(1,len(dates_to_test)):.1f} seconds per tested date.")
+    if not runtime_df.empty:
+        with st.expander("Runtime by date and stage", expanded=False):
+            st.dataframe(runtime_df, use_container_width=True, hide_index=True)
+
+    if multi_chart_audit:
+        st.markdown("#### Winner location across v51.26 charts")
+        _mc_cols = [
+            "Date", "Stream", "Core", "Winner", "RankPos", "BaseScoreRank", "Bucket",
+            "NorthernLightsRank", "NorthernLightsPercentile", "NorthernLightsUniversalScore",
+            "ProductionEligible", "GlobalEligibleStreamCoreRank",
+            "FinalBoxedWinningMemberRank", "FinalBoxedScoreTieRank",
+            "WinningMemberRetained", "FinalPlaylistIncluded", "FailureStage",
+        ]
+        _mc_cols = [c for c in _mc_cols if c in out.columns]
+        st.dataframe(out[_mc_cols], use_container_width=True, hide_index=True)
+        st.caption("Final Boxed is a downstream composite. Compare stage-to-stage promotion, survival, and damage; do not count it as an independent vote.")
+
+    # Optional: member-pick accuracy (Top1/Top2) for family members (AABC/ABBC/ABCC)
+    if member_track and (not out.empty):
+        st.markdown("#### Member pick accuracy (Top1/Top2)")
+        st.caption("These stats answer: when a core hit, was the *predicted* family member the *actual* family member? (Top1 = exact pick; Top2 = in top-2 picks).")
+        need_cols = ["ActualFamilyMember","PredMemberTop1","PredMemberTop2","MemberHitTop1","MemberHitTop2","MemberTrainN"]
+        missing = [c for c in need_cols if c not in out.columns]
+        if missing:
+            st.warning(f"Member columns missing from output: {missing}. (This should not happen; please re-run.)")
+        else:
+            member_df = out.dropna(subset=["ActualFamilyMember"]).copy()
+            if member_df.empty:
+                st.info("No family-member hits in this test window (nothing to score for member accuracy).")
+            else:
+                agg = member_df.groupby("Core", dropna=False).agg(
+                    N=("Core","size"),
+                    Top1Hit=("MemberHitTop1","sum"),
+                    Top2Hit=("MemberHitTop2","sum"),
+                    AvgTrainN=("MemberTrainN","mean"),
+                    MedTrainN=("MemberTrainN","median"),
+                ).reset_index()
+                agg["Top1Rate"] = (agg["Top1Hit"] / agg["N"]).round(4)
+                agg["Top2Rate"] = (agg["Top2Hit"] / agg["N"]).round(4)
+                st.dataframe(agg.sort_values(["Top2Rate","Top1Rate","N"], ascending=False), use_container_width=True)
+                st.caption("Tip: if Top2Rate is strong but Top1Rate is weak, treat this as a *top-2 member shortlist* (play 2 members, not 1).")
+
+    # Trust check: walk-forward (no leakage)
+    leak_ok = True
+    if (not out.empty) and ("AsOfMaxDate" in out.columns):
+        try:
+            _max_train = pd.to_datetime(out["AsOfMaxDate"], errors="coerce")
+            _test = pd.to_datetime(out["Date"], errors="coerce")

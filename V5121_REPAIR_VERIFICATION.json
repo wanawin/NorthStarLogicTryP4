@@ -1,0 +1,18 @@
+{
+  "negative_penalty_examples": [
+    {
+      "lift": 0.65,
+      "expected_contribution": -0.35
+    },
+    {
+      "lift": 0.8,
+      "expected_contribution": -0.2
+    },
+    {
+      "lift": 0.97,
+      "expected_contribution": -0.03
+    }
+  ],
+  "rank_contract": "RankPos is copied from the per-core stream-stat row (1..78), falling back to BaseRank only if needed.",
+  "full_pipeline_execution": "Not executed inside this packaging environment; rerun the real 2026-06-18 history in Streamlit for acceptance."
+}

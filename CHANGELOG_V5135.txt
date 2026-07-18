@@ -1,0 +1,15 @@
+BUILD: v51.35 (Working 8 Core Lock Repair)
+
+FIXED
+- Replaced the stale Streamlit callback path used by Select Working 8 with direct session-state replacement followed by st.rerun().
+- Select Working 8 now loads exactly: 027, 148, 235, 257, 279, 356, 469, 579.
+- Added visible Working 8 precheck with PASS/FAIL, detected count, missing cores, and extra cores.
+- Added a hard backtest core contract. The Run walk-forward backtest button is disabled unless the exact ordered Working 8 is loaded.
+- Backtest exits before any computation if the core contract fails.
+- BUILD_INFO now records CORE CONTRACT, CORE COUNT, expected cores, selected cores, and missing cores.
+- Updated visible build label to v51.35.
+
+ACCEPTANCE CONTRACT
+Expected cores: 027, 148, 235, 257, 279, 356, 469, 579
+Expected count: 8
+Run allowed only when exact match passes.

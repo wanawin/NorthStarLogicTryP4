@@ -1,0 +1,26 @@
+v51.38 — Working 8 Core Selection Lock
+
+Changed only the production/core-selection state handling and visible version label.
+
+Fixes:
+- Uses a brand-new Streamlit widget key so stale v51.34-v51.37 multiselect state cannot remove core 257.
+- Locks production and walk-forward backtests to exactly:
+  027, 148, 235, 257, 279, 356, 469, 579
+- Resets any partial state before the widget is instantiated.
+- Mirrors the exact 8-core list to legacy downstream session keys.
+- Keeps the 8/8 contract check and blocks execution if it somehow fails.
+
+Not changed:
+- ranking formulas
+- chart calculations
+- member logic
+- winner matching
+- date/walk-forward logic
+- gate behavior
+- full-universe export logic
+- history parsing or stream exclusions
+
+Verification:
+- Python compilation: PASS
+- Static Streamlit widget-state audit: PASS
+- Stale 7/8 repair simulation: PASS (3/3 cases)

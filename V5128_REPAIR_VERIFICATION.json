@@ -1,0 +1,18 @@
+{
+  "app_version": "v51.28 (Winner-Only Multi-Chart Backtest)",
+  "required_functions_present": [
+    "_render_backtest_walk_forward",
+    "_wf_build_v5126_chart_universe",
+    "_wf_local_seed_maps"
+  ],
+  "missing_functions": [],
+  "winner_only_fields": {
+    "NorthernLightsRank": true,
+    "NorthernLightsPercentile": true,
+    "FinalBoxedWinningMemberRank": true,
+    "WinningMemberRetained": true,
+    "FailureStage": true
+  },
+  "full_universe_export_added": false,
+  "syntax_ok": true
+}

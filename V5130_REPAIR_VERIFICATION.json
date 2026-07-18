@@ -1,0 +1,9 @@
+{
+  "app_compiles": true,
+  "helper_before_use": true,
+  "guaranteed_csv_download": true,
+  "guaranteed_zip_download": true,
+  "zero_output_diagnostic": true,
+  "parallel_core_workers": true,
+  "outputs_folder_save": true
+}

@@ -1,0 +1,28 @@
+V51.32 BASE/DUE GATE FLIP TEST
+
+Added a third walk-forward Base/Due gate branch:
+
+1. CURRENT_HARD_GATE
+   - Keeps only rows originally classified Base or Due.
+
+2. AUDIT_OPEN_GATE
+   - Keeps all rows eligible.
+
+3. AUDIT_FLIPPED_GATE
+   - Keeps only rows that were NOT originally Base or Due.
+   - Rows originally admitted by Base/Due are withheld.
+   - This tests whether the complement of the existing gate traps more winners while preserving a reduced candidate pool.
+
+Audit behavior:
+- OriginalBaseDueEligible remains unchanged and is exported for every winner.
+- ProductionEligible reflects the selected branch.
+- FailureStage distinguishes:
+  - STREAM_NOT_BASE_DUE
+  - STREAM_WAS_BASE_DUE_FLIPPED_OUT
+  - RESCUED_FROM_BASE_DUE_GATE
+  - SURVIVED_FLIPPED_GATE
+  - SURVIVED_V5126
+- Main daily production behavior is unchanged. The new option applies only to the walk-forward audit.
+
+Validation:
+- Python compilation passed for app.py, ns_core_set_lab.py, and member_rule_engine.py.

@@ -1,0 +1,11 @@
+{
+  "build": "v51.28a",
+  "repair": "Moved _build_outputs_zip definition before all top-level calls",
+  "python_compile": "PASS",
+  "helper_definition_line": 2500,
+  "first_helper_call_line": 3941,
+  "all_helper_calls_after_definition": true,
+  "prediction_logic_changed": false,
+  "backtest_logic_changed": false,
+  "streamlit_runtime_smoke": "NOT RUN - streamlit executable unavailable in build container"
+}

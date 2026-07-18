@@ -1,0 +1,6 @@
+{
+  "version_v5124": true,
+  "no_direct_duplicate_insert": true,
+  "idempotent_assignment": true,
+  "straight_fallback_present": true
+}

@@ -1,0 +1,12 @@
+{
+  "checks": {
+    "app_version_v5129": true,
+    "single_core_compute_in_universe": true,
+    "binary_search_history_slice": true,
+    "runtime_export": true,
+    "member_tracking_default_off": true,
+    "no_date_chart_cache": true,
+    "helper_defined_before_first_use": true
+  },
+  "all_passed": true
+}

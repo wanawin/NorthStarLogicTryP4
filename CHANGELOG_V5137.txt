@@ -1,0 +1,7 @@
+v51.37 — Working 8 Auto-Heal Repair
+
+- Automatically repairs any stale partial Working-8 session selection to the exact 8 cores before the multiselect widget is created.
+- Specifically prevents 7/8 runs with core 257 missing.
+- Preserves broader non-Working-8 selections for Core Set Lab use.
+- Keeps the v51.36 Streamlit session-state crash repair.
+- No ranking, chart, member, winner, history, date, gate, or export calculations changed.
